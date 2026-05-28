@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env
+.env.*
+scraped/
+data/db/*.sqlite-shm
+data/db/*.sqlite-wal
