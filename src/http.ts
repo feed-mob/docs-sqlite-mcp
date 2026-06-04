@@ -3,6 +3,7 @@ import http, { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
+import { authenticateRequest, handleAuthRoute, readBody } from "./auth.js";
 import { getPage, searchDocs } from "./db.js";
 
 const host = process.env.HOST ?? "0.0.0.0";
@@ -70,16 +71,6 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-
-  const raw = Buffer.concat(chunks).toString("utf8");
-  return raw ? JSON.parse(raw) : undefined;
-}
-
 const httpServer = http.createServer(async (req, res) => {
   try {
     if (req.method === "GET" && req.url === "/health") {
@@ -87,7 +78,20 @@ const httpServer = http.createServer(async (req, res) => {
       return;
     }
 
+    if (await handleAuthRoute(req, res)) {
+      return;
+    }
+
     if (req.url === "/mcp") {
+      const auth = authenticateRequest(req);
+      if (!auth.ok) {
+        res.writeHead(401, {
+          "content-type": "application/json",
+          "www-authenticate": "Bearer"
+        });
+        res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
       const body = req.method === "POST" ? await readBody(req) : undefined;
       await transport.handleRequest(req, res, body);
       return;
@@ -103,4 +107,3 @@ const httpServer = http.createServer(async (req, res) => {
 httpServer.listen(port, host, () => {
   console.log(`scraped-docs-mcp listening on ${host}:${port}`);
 });
-
